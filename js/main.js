@@ -306,7 +306,7 @@ class App {
     } else {
       this.sound.car(car, 0, false);
       if (this.state === 'menu') {
-        this.view.orbit(this.pos, now / 1000, 13);
+        this.view.orbit(this.pos, now / 1000, 10);
         this.track.collider.movers.forEach(m => m.setTime(now / 1000));
       }
     }

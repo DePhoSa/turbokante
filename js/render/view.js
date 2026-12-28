@@ -169,7 +169,7 @@ export class View {
   orbit(center, t, radius = 26) {
     this.speedBlur = 0;
     this.camera.up.set(0, 1, 0);
-    this.camera.position.set(center.x + Math.cos(t * 0.12) * radius, center.y + 3.6, center.z + Math.sin(t * 0.12) * radius);
+    this.camera.position.set(center.x + Math.cos(t * 0.12) * radius, center.y + 3, center.z + Math.sin(t * 0.12) * radius);
     this.camera.lookAt(center.x, center.y + 1, center.z);
     this.camera.fov = 60; this.camera.updateProjectionMatrix();
   }

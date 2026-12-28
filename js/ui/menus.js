@@ -132,12 +132,12 @@ export function helpScreen(app) {
 
 export function settingsScreen(app) {
   const s = settings.get();
-  const quality = el('div', { className: 'row' }, ['auto', 'niedrig', 'mittel', 'hoch'].map(q =>
+  const quality = el('div', { className: 'row' }, ['auto', 'niedrig', 'mittel', 'hoch', 'ultra'].map(q =>
     el('button', { className: s.quality === q ? 'primary' : '', onclick: () => { settings.set({ quality: q }); app.view.setQuality(q); settingsScreen(app); } }, q)));
   const sound = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.sound, oninput: e => { settings.set({ sound: +e.target.value }); app.sound.setVolume(+e.target.value); } });
   show(el('div', { className: 'screen side panel' },
     el('h1', {}, 'Einstellungen'), el('h2', {}, 'Grafik'), quality,
-    el('p', { className: 'dim' }, '„auto“ passt die Schärfe an deinen Rechner an.'),
+    el('p', { className: 'dim' }, `„auto“ erkennt deinen Rechner, misst beim Fahren mit und regelt die Grafik selbst. Gerade aktiv: ${app.view.level}.`),
     el('h2', {}, 'Effekte'), sound,
     el('h2', {}, 'Musik'), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.music ?? 0.5, oninput: e => { settings.set({ music: +e.target.value }); app.sound.setMusicVolume(+e.target.value); } }),
     el('div', { className: 'row', style: 'margin-top:18px' }, el('button', { onclick: () => mainMenu(app) }, '← Zurück'))));

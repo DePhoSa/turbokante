@@ -278,6 +278,7 @@ class App {
     $('gear').textContent = car.vel.dot(car.forward(_a)) < -1 ? 'R' : String(this.sound.gear || 1);
     $('lap').textContent = track.closed ? `Runde ${Math.min(race.lap + 1, track.laps)}/${track.laps}` : 'A → B';
     $('cp').textContent = `Checkpoint ${race.cp}/${track.checkpoints.length}`;
+    this.view.progress(race.cp);
     $('best').textContent = [this.best ? `Bestzeit ${formatTime(this.best)}` : '', this.leader ? `Führung ${formatTime(this.leader.time)} ${this.leader.name}` : ''].filter(Boolean).join(' · ');
     const keys = { l: input.steer < -0.2, r: input.steer > 0.2, u: input.throttle > 0.2, d: input.brake > 0.2 };
     for (const i of $('pedals').children) i.classList.toggle('on', keys[i.dataset.k]);
@@ -324,6 +325,7 @@ class App {
       this.sound.car(car, 0, false);
       if (this.state === 'menu') {
         this.view.orbit(this.pos, now / 1000, 6.2);
+        this.view.progress(0);
         this.track.collider.movers.forEach(m => m.setTime(now / 1000));
       }
     }

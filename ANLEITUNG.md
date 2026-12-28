@@ -14,6 +14,9 @@ Link öffnen, Fahrername wählen, Strecke wählen, Start. Am besten in Chrome od
 | Esc | Pause |
 | M | Ton aus/an |
 
+## Grafik
+Unter „Einstellungen“ steht die Grafik auf „auto“: Das Spiel erkennt die Grafikkarte, misst beim Fahren die Bildrate und regelt Auflösung und Stufe selbst (niedrig, mittel, hoch, ultra). Man kann eine Stufe auch fest wählen.
+
 ## Wo liegen die Zeiten?
 - Auf der Claude-Seite: in der Datenbank der Seite. Jeder, der die Seite mit Schreibrecht öffnen darf, teilt Bestenliste, Ghosts und sieht Mitfahrer live.
 - Auf einem eigenen Webserver: mit einer kostenlosen Firebase-Datenbank (Adresse in `js/net/config.js`).

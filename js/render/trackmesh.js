@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { solidCorners } from '../track/builder.js';
+import { NOISE, OUT } from './glsl.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -37,39 +38,6 @@ export function canvasTexture(w, h, draw, repeat = true) {
   return t;
 }
 
-const noise = (g, w, h, n, alpha) => {
-  let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < n; i++) {
-    g.fillStyle = rnd() > 0.5 ? `rgba(255,255,255,${alpha * rnd()})` : `rgba(0,0,0,${alpha * rnd()})`;
-    g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 3, 1 + rnd() * 3);
-  }
-};
-
-function surfaceTexture(kind) {
-  return canvasTexture(256, 256, (g, w, h) => {
-    g.fillStyle = kind === 'road' ? '#c4c4c4' : '#fff'; g.fillRect(0, 0, w, h);
-    if (kind === 'road') {
-      noise(g, w, h, 2600, 0.16);
-      for (const x of [62, 100, 140, 178]) { const gr = g.createLinearGradient(x, 0, x + 22, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, 'rgba(0,0,0,.16)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, 22, h); }
-      g.fillStyle = '#fff'; g.fillRect(8, 0, 7, h); g.fillRect(w - 15, 0, 7, h);
-      g.fillStyle = '#fff'; g.fillRect(w / 2 - 2, 20, 4, h / 2 - 20);
-    } else if (kind === 'dirt') {
-      noise(g, w, h, 3200, 0.3);
-      g.fillStyle = 'rgba(0,0,0,.12)';
-      for (const x of [70, 96, 160, 186]) g.fillRect(x, 0, 12, h);
-    } else if (kind === 'ice') {
-      noise(g, w, h, 600, 0.1);
-      g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 1.5;
-      for (let i = 0; i < 16; i++) { g.beginPath(); g.moveTo((i * 67) % w, (i * 41) % h); g.lineTo((i * 67) % w + 40, (i * 41) % h + 16); g.stroke(); }
-    } else if (kind === 'pad') {
-      g.fillStyle = '#241a3a'; g.fillRect(0, 0, w, h);
-      g.fillStyle = '#fff';
-      for (let y = 0; y < h; y += 64) { g.beginPath(); g.moveTo(20, y); g.lineTo(w / 2, y + 40); g.lineTo(w - 20, y); g.lineTo(w - 20, y + 20); g.lineTo(w / 2, y + 60); g.lineTo(20, y + 20); g.fill(); }
-    } else noise(g, w, h, 2000, 0.14);
-  });
-}
-
 // Körnung der Fahrbahn als Oberflächenrelief
 function grainNormals() {
   const N = 256, data = new Uint8Array(N * N * 4);
@@ -87,98 +55,160 @@ function grainNormals() {
   return t;
 }
 
+// Fahrbahn: Lack mit Spiegelung, darauf im Shader Leuchtlinien und Muster je Belag
+function roadMaterial(kind, theme, time, grain) {
+  const P = {
+    road: { roughness: 0.34, metalness: 0.45, envMapIntensity: 0.9 },
+    dirt: { roughness: 0.92, metalness: 0.05 },
+    ice: { roughness: 0.07, metalness: 0.6, envMapIntensity: 1.6 },
+    snow: { roughness: 0.7, metalness: 0.05 },
+    boost: { roughness: 0.3, metalness: 0.4 },
+    turbo: { roughness: 0.3, metalness: 0.4 },
+  }[kind] || { roughness: 0.9 };
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, ...P, ...(kind === 'road' || kind === 'dirt' ? { normalMap: grain, normalScale: new THREE.Vector2(0.3, 0.3) } : {}) });
+  const BODY = {
+    road: `float n = noise2(ru*vec2(60.0, 520.0));
+      diffuseColor.rgb *= 0.86 + 0.28*n*near + 0.2*noise2(ru*vec2(5.0, 9.0));
+      float tr = exp(-pow((ru.x-0.3)*11.0,2.0)) + exp(-pow((ru.x-0.7)*11.0,2.0));
+      diffuseColor.rgb *= 1.0 - 0.25*tr;
+      float hx = 1.0 - smoothstep(0.0, 0.015 + fwidth(ru.x*7.0)*1.5, hexEdge(vec2(ru.x*7.0, ru.y*7.0)));
+      glow += mix(eL, eR, ru.x) * hx * 0.028 * near;
+      glow += mix(eL, eR, ru.x) * pow(fract(ru.y*0.5 - time*0.7), 18.0) * 0.22 * smoothstep(0.4, 0.5, abs(ru.x-0.5));
+      glow += vec3(0.75,0.8,1.0) * line(0.5, 0.006) * step(fract(ru.y*2.0), 0.45) * 0.5;`,
+    dirt: `float g = noise2(ru*vec2(48.0, 400.0)), big = noise2(ru*vec2(6.0, 12.0));
+      diffuseColor.rgb *= 0.65 + 0.5*big + 0.4*(g-0.5)*near;
+      diffuseColor.rgb *= 1.0 - 0.3*(exp(-pow((ru.x-0.3)*14.0,2.0)) + exp(-pow((ru.x-0.7)*14.0,2.0)));
+      glow += vec3(1.0,0.65,0.25) * step(0.965, noise2(ru*vec2(90.0, 700.0))) * near * 1.2;`,
+    ice: `float c = noise2(ru*vec2(17.0, 46.0)) - noise2(ru*vec2(33.0, 21.0)+4.0);
+      float crack = 1.0 - smoothstep(0.0, 0.03 + fwidth(c), abs(c));
+      glow += vec3(0.35,0.85,1.0) * (crack*0.22*near + 0.08 + 0.12*noise2(ru*vec2(3.0, 4.0)));`,
+    snow: `diffuseColor.rgb *= 0.88 + 0.22*noise2(ru*vec2(12.0, 40.0));
+      glow += vec3(0.8,0.9,1.0) * step(0.975, noise2(ru*vec2(150.0, 900.0))) * near;`,
+    boost: `float ch = fract(ru.y*3.0 - abs(ru.x-0.5)*1.4 - time*2.6);
+      glow += vec3(0.15,0.9,1.0) * (smoothstep(0.0,0.1,ch)*smoothstep(0.55,0.4,ch)*1.5 + 0.12);`,
+    turbo: `float ch = fract(ru.y*3.0 - abs(ru.x-0.5)*1.4 - time*3.6);
+      glow += mix(vec3(1.0,0.25,0.05), vec3(1.0,0.75,0.1), ch) * (smoothstep(0.0,0.1,ch)*smoothstep(0.6,0.45,ch)*1.8 + 0.18);`,
+  }[kind] || '';
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, { time, eL: { value: new THREE.Color(theme.edgeL) }, eR: { value: new THREE.Color(theme.edgeR) } });
+    sh.vertexShader = 'varying vec2 ru;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nru = uv;');
+    sh.fragmentShader = `varying vec2 ru; uniform float time; uniform vec3 eL, eR; ${NOISE}
+      float line(float at, float w){ float aa = fwidth(ru.x); return (1.0 - smoothstep(w, w + aa*1.5, abs(ru.x-at))) * clamp(w/(aa*0.6), 0.0, 1.0); }\n` + sh.fragmentShader
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float near = 1.0 - smoothstep(25.0, 110.0, length(vViewPosition));
+        vec3 glow = vec3(0.0);
+        ${BODY}
+        glow += eL * line(0.028, 0.008) * 1.5 + eR * line(0.972, 0.008) * 1.5;
+        totalEmissiveRadiance += glow;`);
+  };
+  m.customProgramCacheKey = () => 'road-' + kind;
+  return m;
+}
+
+// Leuchtende Streifen, die in Fahrtrichtung pulsieren
+function neonMaterial(time) {
+  return new THREE.ShaderMaterial({
+    vertexColors: true, side: THREE.DoubleSide, uniforms: { time },
+    vertexShader: 'varying vec3 c; varying vec2 u; varying float d; void main(){ c = color; u = uv; vec4 mv = modelViewMatrix*vec4(position,1.0); d = -mv.z; gl_Position = projectionMatrix*mv; }',
+    fragmentShader: `uniform float time; varying vec3 c; varying vec2 u; varying float d;
+      void main(){ float p = 1.35 + 1.3*pow(fract(u.x*0.6 - time*0.8), 8.0);
+        gl_FragColor = vec4(c*p*(0.55 + 0.45*exp(-d*0.004)), 1.0); ${OUT} }`,
+  });
+}
+
+// Durchscheinendes Hologramm (Tore, Ringe)
+function holoMaterial(color, time, strength = 1) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { time, c: { value: new THREE.Color(color) }, k: { value: strength } },
+    vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `uniform float time, k; uniform vec3 c; varying vec2 u;
+      void main(){ float scan = 0.6 + 0.4*sin(u.y*60.0 - time*7.0);
+        float a = (pow(1.0-u.y, 2.5)*0.55 + pow(abs(u.x-0.5)*2.0, 6.0)*0.35) * scan;
+        gl_FragColor = vec4(c*a*k, 1.0); ${OUT} }`,
+  });
+}
+
 export function buildTrackMesh(track, theme) {
-  const group = new THREE.Group();
-  const roads = {}, walls = new Quads(), curbs = new Quads(), body = new Quads(), pads = { boost: new Quads(), turbo: new Quads() };
+  const group = new THREE.Group(), time = { value: 0 };
+  const roads = {}, walls = new Quads(), neon = new Quads(), curbs = new Quads(), body = new Quads();
   const C = h => new THREE.Color(h);
-  const roadColor = { road: C(theme.road).multiplyScalar(1.7), dirt: C(theme.dirt || 0x8f6a48), ice: C(theme.ice || 0xa8dcf0), snow: C(theme.snow || 0xd5e0ec), grass: C(theme.ground), sand: C(theme.ground), boost: C(0x3df0ff), turbo: C(0xffb400) };
-  const wallA = C(theme.wallA), wallB = C(theme.wallB), under = C(theme.road).multiplyScalar(0.55), side = C(theme.wallA).multiplyScalar(0.55);
+  const roadColor = { road: C(theme.road), dirt: C(0x6e4526), ice: C(0x1d5a86), snow: C(0x9fb6d8), boost: C(0x10283a), turbo: C(0x2a1410), grass: C(theme.ground), sand: C(theme.ground) };
+  const wallA = C(theme.wall), wallB = C(theme.wall).multiplyScalar(0.55), under = C(theme.road).multiplyScalar(0.5), side = C(theme.wall).multiplyScalar(0.7);
+  const eL = C(theme.edgeL), eR = C(theme.edgeR), warn = C(0xff8a1f), white = C(0xd8dcff);
   const paths = [track.main, ...track.extras];
   const all = paths.flatMap(p => p.samples);
+
+  // schmales Leuchtband zwischen zwei Querschnitten
+  const strip = (p, q, na, nb, lift, height, color, d0, d1) => {
+    const p0 = p.clone().addScaledVector(na, lift), q0 = q.clone().addScaledVector(nb, lift);
+    neon.add(p0, q0, q0.clone().addScaledVector(nb, height), p0.clone().addScaledVector(na, height), color, [[d0, 0], [d1, 0], [d1, 1], [d0, 1]]);
+  };
 
   for (const path of paths) {
     const s = path.samples, m = s.length, count = path.closed ? m : m - 1;
     for (let i = 0; i < count; i++) {
       const a = s[i], b = s[(i + 1) % m];
       if (a.gap) continue;
-      const v0 = a.dist / 16, v1 = (a.dist + a.p.distanceTo(b.p)) / 16;
-      const isPad = a.surface === 'boost' || a.surface === 'turbo';
-      if (isPad) pads[a.surface].add(a.left, a.right, b.right, b.left, roadColor[a.surface], [[0, v0 * 2], [1, v0 * 2], [1, v1 * 2], [0, v1 * 2]], [a.n, a.n, b.n, b.n]);
-      else {
-        const kind = a.surface;
-        (roads[kind] ||= new Quads()).add(a.left, a.right, b.right, b.left, roadColor[kind], [[0, v0], [1, v0], [1, v1], [0, v1]], [a.n, a.n, b.n, b.n]);
-      }
-      // Randsteine an beiden Seiten
-      if (a.surface === 'road' || a.surface === 'boost' || a.surface === 'turbo') {
-        const c = Math.floor(a.dist / 3) % 2 ? wallA : wallB;
-        for (const [p, q, sign] of [[a.left, b.left, 1], [a.right, b.right, -1]]) {
-          const p0 = p.clone().addScaledVector(a.n, 0.025), q0 = q.clone().addScaledVector(b.n, 0.025);
-          const p1 = p0.clone().addScaledVector(a.r, sign * 0.85), q1 = q0.clone().addScaledVector(b.r, sign * 0.85);
-          sign > 0 ? curbs.add(p0, p1, q1, q0, c, null, [a.n, a.n, b.n, b.n]) : curbs.add(p1, p0, q0, q1, c, null, [a.n, a.n, b.n, b.n]);
-        }
-      }
-      // Unterbau
+      const v0 = a.dist / 16, v1 = (a.dist + a.p.distanceTo(b.p)) / 16, d0 = v0, d1 = v1;
+      const kind = a.surface;
+      (roads[kind] ||= new Quads()).add(a.left, a.right, b.right, b.left, roadColor[kind] || roadColor.road, [[0, v0], [1, v0], [1, v1], [0, v1]], [a.n, a.n, b.n, b.n]);
+      // Unterbau mit Leuchtfuge
       const la = a.left.clone().addScaledVector(a.n, -0.9), lb = b.left.clone().addScaledVector(b.n, -0.9);
       const ra = a.right.clone().addScaledVector(a.n, -0.9), rb = b.right.clone().addScaledVector(b.n, -0.9);
       body.add(a.left, b.left, lb, la, side);
       body.add(b.right, a.right, ra, rb, side);
       body.add(la, lb, rb, ra, under);
+      strip(la, lb, a.n, b.n, 0.05, 0.12, eL, d0, d1);
+      strip(ra, rb, a.n, b.n, 0.05, 0.12, eR, d0, d1);
       // Sprungkanten hervorheben
       const prevGap = s[(i - 1 + m) % m].gap, nextGap = s[(i + 1) % m].gap;
-      if (nextGap) body.add(rb, b.right, b.left, lb, C(theme.accent));
-      if (prevGap) body.add(ra, la, a.left, a.right, C(theme.accent));
+      const lip = (p, q) => neon.add(p.clone().addScaledVector(b.n, 0.04), q.clone().addScaledVector(b.n, 0.04), q.clone().addScaledVector(b.n, 0.04).addScaledVector(b.t, 0.8), p.clone().addScaledVector(b.n, 0.04).addScaledVector(b.t, 0.8), warn);
+      if (nextGap) lip(b.left.clone().addScaledVector(b.t, -0.8), b.right.clone().addScaledVector(b.t, -0.8));
+      if (prevGap) lip(a.left, a.right);
       // Banden
-      const color = Math.floor(a.dist / 6) % 2 ? wallA : wallB;
-      for (const [edge, p, q, sign] of [['left', a.left, b.left, -1], ['right', a.right, b.right, 1]]) {
+      const block = Math.floor(a.dist / 6) % 2;
+      for (const [edge, p, q, sign, col] of [['left', a.left, b.left, -1, eL], ['right', a.right, b.right, 1, eR]]) {
         if (a.wall !== 'both' && a.wall !== edge) {
-          const c = Math.floor(a.dist / 3) % 2 ? wallA : wallB; // Randstein ohne Bande
-          const pi = p.clone().addScaledVector(a.r, -sign * 0.7).addScaledVector(a.n, 0.03), qi = q.clone().addScaledVector(b.r, -sign * 0.7).addScaledVector(b.n, 0.03);
+          // offene Kante: blinkende Warnstreifen statt Bande
+          const c = Math.floor(a.dist / 3) % 2 ? warn : white;
+          const pi = p.clone().addScaledVector(a.r, -sign * 0.6).addScaledVector(a.n, 0.03), qi = q.clone().addScaledVector(b.r, -sign * 0.6).addScaledVector(b.n, 0.03);
           const pe = p.clone().addScaledVector(a.n, 0.03), qe = q.clone().addScaledVector(b.n, 0.03);
-          sign < 0 ? walls.add(pe, pi, qi, qe, c, null, a.n) : walls.add(pi, pe, qe, qi, c, null, a.n);
+          sign < 0 ? curbs.add(pe, pi, qi, qe, c, null, a.n) : curbs.add(pi, pe, qe, qi, c, null, a.n);
           continue;
         }
         const p1 = p.clone().addScaledVector(a.n, 1.1), q1 = q.clone().addScaledVector(b.n, 1.1);
         const po = p1.clone().addScaledVector(a.r, sign * 0.35), qo = q1.clone().addScaledVector(b.r, sign * 0.35);
         const pb = p.clone().addScaledVector(a.r, sign * 0.35).addScaledVector(a.n, -0.9), qb = q.clone().addScaledVector(b.r, sign * 0.35).addScaledVector(b.n, -0.9);
-        if (sign < 0) { walls.add(p, q, q1, p1, color); walls.add(p1, q1, qo, po, color); walls.add(po, qo, qb, pb, color); }
-        else { walls.add(q, p, p1, q1, color); walls.add(q1, p1, po, qo, color); walls.add(qo, po, pb, qb, color); }
+        const wc = block ? wallA : wallB;
+        if (sign < 0) { walls.add(p, q, q1, p1, wc); walls.add(p1, q1, qo, po, wc); walls.add(po, qo, qb, pb, wc); }
+        else { walls.add(q, p, p1, q1, wc); walls.add(q1, p1, po, qo, wc); walls.add(qo, po, pb, qb, wc); }
+        const inward = a.r.clone().multiplyScalar(-sign * 0.02);
+        strip(p1.clone().add(inward), q1.clone().add(inward), a.n, b.n, -0.16, 0.2, col, d0, d1);
+        if (Math.floor(a.dist / 3) % 3 === 0) strip(p.clone().add(inward), q.clone().add(inward), a.n, b.n, 0.34, 0.1, block ? white : col, d0, d1);
       }
     }
   }
 
-  const lam = opts => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.78, ...opts });
   const grain = grainNormals();
-  if (curbs.pos.length) { const mesh = curbs.mesh(lam({ roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -1 })); mesh.receiveShadow = true; group.add(mesh); }
-  for (const [kind, q] of Object.entries(roads)) {
-    const asphalt = kind === 'road' || kind === 'dirt';
-    const mesh = q.mesh(lam({ map: surfaceTexture(kind), ...(asphalt ? { normalMap: grain, normalScale: new THREE.Vector2(0.5, 0.5), roughness: kind === 'road' ? 0.62 : 0.95 } : {}), ...(kind === 'ice' ? { roughness: 0.12, metalness: 0.35 } : {}) }));
-    mesh.receiveShadow = true; group.add(mesh);
-  }
-  const padTex = surfaceTexture('pad');
-  for (const q of Object.values(pads)) if (q.pos.length) group.add(q.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, map: padTex, side: THREE.DoubleSide })));
-  const wm = walls.mesh(theme.glow ? lam({ emissive: 0x221133 }) : lam()); wm.receiveShadow = true; group.add(wm);
-  const bm = body.mesh(lam()); bm.castShadow = true; group.add(bm);
+  for (const [kind, q] of Object.entries(roads)) { const mesh = q.mesh(roadMaterial(kind, theme, time, grain)); mesh.receiveShadow = true; group.add(mesh); }
+  const metal = opts => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.3, metalness: 0.65, ...opts });
+  if (curbs.pos.length) group.add(curbs.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 })));
+  if (walls.pos.length) { const wm = walls.mesh(metal()); wm.receiveShadow = true; group.add(wm); }
+  const bm = body.mesh(metal()); bm.castShadow = true; group.add(bm);
+  group.add(neon.mesh(neonMaterial(time)));
 
-  if (theme.glow) { // Neonkante auf den Banden
-    const pts = [];
-    for (const path of paths) for (let i = 0; i < path.samples.length - 1; i++) {
-      const a = path.samples[i], b = path.samples[i + 1];
-      if (a.gap) continue;
-      for (const [edge, p, q] of [['left', a.left, b.left], ['right', a.right, b.right]]) {
-        const h = a.wall === 'both' || a.wall === edge ? 1.16 : 0.1;
-        pts.push(p.x, p.y + h, p.z, q.x, q.y + h, q.z);
-      }
-    }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: theme.accent })));
-  }
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2746, roughness: 0.25, metalness: 0.85 });
+  const bright = (c, k = 1.7) => new THREE.MeshBasicMaterial({ color: C(c).multiplyScalar(k) });
 
   if (!track.closed) for (const end of [track.main.samples[0], track.main.samples[track.main.samples.length - 1]]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(end.w + 0.7, 2.4, 0.5), new THREE.MeshLambertMaterial({ color: theme.wallB }));
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(end.w + 0.7, 2.4, 0.5), dark);
     wall.position.copy(end.p).y += 1.2; wall.rotation.y = Math.atan2(end.t.x, end.t.z); group.add(wall);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(end.w + 0.8, 0.2, 0.6), bright(theme.edgeR));
+    bar.position.copy(wall.position); bar.rotation.copy(wall.rotation); group.add(bar);
   }
 
-  // Pfeiler unter hohen Abschnitten
+  // Schwebestützen: Ringe und Lichtstrahl unter hohen Abschnitten
   const pillars = [];
   let lastD = 0;
   for (const s of track.main.samples) {
@@ -187,56 +217,102 @@ export function buildTrackMesh(track, theme) {
     lastD = s.dist; pillars.push(s);
   }
   if (pillars.length) {
-    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.2, 1, 2.2), new THREE.MeshLambertMaterial({ color: C(theme.wallA).multiplyScalar(0.65) }), pillars.length);
     const d = new THREE.Object3D();
-    pillars.forEach((s, i) => {
-      const h = s.p.y - 0.8 + (track.collider.ground ? 0 : 12);
-      d.position.set(s.p.x, s.p.y - 0.9 - h / 2, s.p.z); d.scale.set(1, h, 1); d.rotation.y = Math.atan2(s.t.x, s.t.z); d.updateMatrix();
-      inst.setMatrixAt(i, d.matrix);
-    });
-    inst.castShadow = true; group.add(inst);
+    const add = (geo, mat, fn) => { const inst = new THREE.InstancedMesh(geo, mat, pillars.length); pillars.forEach((s, i) => { fn(s); d.updateMatrix(); inst.setMatrixAt(i, d.matrix); }); inst.frustumCulled = false; group.add(inst); };
+    const floor = s => track.terrain ? 0 : s.p.y - 18;
+    add(new THREE.CylinderGeometry(0.5, 1.1, 1, 8, 1, true), holoMaterial(theme.accent, time, 1.4), s => { const h = s.p.y - 0.9 - floor(s); d.position.set(s.p.x, floor(s) + h / 2, s.p.z); d.scale.set(1.6, h, 1.6); });
+    add(new THREE.CylinderGeometry(1.4, 0.8, 0.8, 8), dark, s => { d.position.set(s.p.x, s.p.y - 1.3, s.p.z); d.scale.set(1, 1, 1); });
+    add(new THREE.TorusGeometry(1.7, 0.09, 6, 20).rotateX(Math.PI / 2), bright(theme.accent, 1.5), s => { d.position.set(s.p.x, s.p.y - 1.9, s.p.z); d.scale.set(1, 1, 1); });
   }
 
   // Feste Hindernisse und Rampen
   for (const def of track.def.solids || []) {
-    const k = solidCorners(def), q = new Quads(), c = C(theme.accent), d = c.clone().multiplyScalar(0.7);
+    const k = solidCorners(def), q = new Quads(), c = C(theme.wall), d = c.clone().multiplyScalar(0.7);
     q.add(k.e, k.h, k.g, k.f, c); q.add(k.a, k.e, k.f, k.b, d); q.add(k.c, k.g, k.h, k.d, d); q.add(k.a, k.d, k.h, k.e, d); q.add(k.b, k.f, k.g, k.c, d);
-    group.add(q.mesh(lam()));
+    const mesh = q.mesh(metal());
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry, 30), new THREE.LineBasicMaterial({ color: C(theme.accent).multiplyScalar(2) })));
+    group.add(mesh);
   }
 
-  // Tore: Checkpoints (Akzentfarbe) und Start/Ziel (kariert)
-  const checker = canvasTexture(256, 32, (g) => {
-    for (let x = 0; x < 16; x++) for (let y = 0; y < 2; y++) { g.fillStyle = (x + y) % 2 ? '#14141c' : '#fff'; g.fillRect(x * 16, y * 16, 16, 16); }
-  });
-  const gates = [];
+  // Tore: leuchtende Portale. Start/Ziel kariert mit Schriftzug.
+  const banner = canvasTexture(1024, 128, g => {
+    for (let x = 0; x < 64; x++) for (const y of [0, 112]) { g.fillStyle = (x + (y ? 1 : 0)) % 2 ? '#35f2ff' : '#ffffff'; g.fillRect(x * 16, y, 16, 16); }
+    g.fillStyle = '#fff'; g.font = '900 68px Orbitron, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('START · ZIEL', 512, 66);
+  }, false);
+  document.fonts?.load('900 68px Orbitron').then(() => {
+    const g = banner.image.getContext('2d');
+    g.clearRect(0, 16, 1024, 96); g.font = '900 68px Orbitron'; g.fillText('START · ZIEL', 512, 66); banner.needsUpdate = true;
+  }, () => {});
   const arch = (gt, finish) => {
     const g = new THREE.Group(), w = gt.sample.w / 2 + 0.6;
-    const mat = new THREE.MeshLambertMaterial({ color: 0x2a2d3a });
-    const glow = new THREE.MeshBasicMaterial(finish ? { map: checker } : { color: theme.accent });
-    for (const x of [-w, w]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 7, 0.6), mat); post.position.set(x, 3.2, 0); post.castShadow = true; g.add(post); }
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + 0.6, finish ? 1.6 : 0.7, 0.5), glow); bar.position.y = 6.7; g.add(bar);
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(gt.sample.w, finish ? 2.2 : 0.8), new THREE.MeshBasicMaterial({ ...(finish ? { map: checker } : { color: theme.accent }), transparent: true, opacity: 0.85 }));
-    line.rotation.x = -Math.PI / 2; line.position.y = 0.06; g.add(line);
+    const glow = bright(finish ? 0xffffff : theme.accent, finish ? 1.3 : 1.8);
+    const holo = holoMaterial(finish ? theme.edgeL : theme.accent, time, finish ? 0.8 : 1.1);
+    for (const x of [-w, w]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.45, 7, 6), dark); post.position.set(x, 3.2, 0); post.castShadow = true; g.add(post);
+      const light = new THREE.Mesh(new THREE.BoxGeometry(0.1, 6.4, 0.1), glow); light.position.set(x - Math.sign(x) * 0.36, 3.3, 0); g.add(light);
+      const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.55), glow); tip.position.set(x, 7.4, 0); g.add(tip);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 2, 0.22, 0.3), glow); bar.position.y = 6.7; g.add(bar);
+    if (finish) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.6, w * 0.2), new THREE.MeshBasicMaterial({ map: banner, transparent: true, side: THREE.DoubleSide }));
+      sign.position.y = 8.2; sign.rotation.y = Math.PI; g.add(sign);
+    }
+    const veil = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, 6.6), holo); veil.position.y = 3.35; veil.scale.y = -1; g.add(veil); // dichter oben, Sicht bleibt frei
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(gt.sample.w, finish ? 1.6 : 0.6), bright(finish ? theme.edgeL : theme.accent, 1.2));
+    line.rotation.x = -Math.PI / 2; line.position.y = 0.05; g.add(line);
     g.position.copy(gt.p);
     g.rotation.y = Math.atan2(gt.f.x, gt.f.z);
     group.add(g);
-    return { group: g, glow };
+    return { group: g, glow, holo };
   };
-  track.checkpoints.forEach(c => gates.push(arch(c, false)));
+  const gates = track.checkpoints.map(c => arch(c, false));
   arch(track.finish, true);
 
+  // Lichtringe über den Sprüngen zeigen die Flugbahn
+  const ring = new THREE.TorusGeometry(1, 0.022, 8, 72);
+  const ringAt = (s, up, color) => {
+    const m = new THREE.Mesh(ring, bright(color, 1.5));
+    m.position.copy(s.p).y += up; m.scale.setScalar(s.w * 0.72); m.lookAt(_look.copy(m.position).add(s.t));
+    group.add(m);
+  };
+  const ms = track.main.samples;
+  for (let i = 1; i < ms.length; i++) if (ms[i].gap && !ms[i - 1].gap) {
+    let n = 0; while (ms[(i + n) % ms.length].gap) n++;
+    ringAt(ms[(i - 3 + ms.length) % ms.length], 2.2, theme.edgeL);
+    ringAt(ms[(i + Math.floor(n / 2)) % ms.length], 2.2, theme.edgeR);
+    ringAt(ms[(i + n + 3) % ms.length], 2.2, theme.edgeL);
+  }
+
   // Bewegliche Teile
+  const stripes = canvasTexture(64, 64, g => {
+    g.fillStyle = '#ffb020'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#231430';
+    for (let i = -64; i < 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 16, 0); g.lineTo(i + 80, 64); g.lineTo(i + 64, 64); g.fill(); }
+  });
   const movers = track.collider.movers.map(m => {
     const [x, y, z] = m.def.size;
-    const stripes = canvasTexture(64, 64, (g) => {
-      g.fillStyle = '#ffd23d'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#1b1b26';
-      for (let i = -64; i < 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 16, 0); g.lineTo(i + 80, 64); g.lineTo(i + 64, 64); g.fill(); }
-    });
-    stripes.repeat.set(Math.max(1, Math.round(Math.max(x, z) / 2)), 1);
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(x, y, z), new THREE.MeshLambertMaterial({ map: stripes, emissive: 0x332200 }));
+    const tex = stripes.clone(); tex.repeat.set(Math.max(1, Math.round(Math.max(x, z) / 2)), 1);
+    const geo = new THREE.BoxGeometry(x, y, z);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0x999999, roughness: 0.4, metalness: 0.3 }));
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: C(0xffd060).multiplyScalar(2.5) })));
     mesh.castShadow = true; group.add(mesh);
     return { mover: m, mesh };
   });
 
-  return { group, gates, update() { for (const { mover, mesh } of movers) { mesh.position.copy(mover.pos); mesh.quaternion.copy(mover.quat); } } };
+  let done = -1;
+  return {
+    group, gates,
+    // durchfahrene Checkpoints werden grün und blass
+    progress(cp) {
+      if (cp === done) return;
+      done = cp;
+      gates.forEach((g, i) => {
+        g.glow.color.set(i < cp ? 0x2aff8a : theme.accent).multiplyScalar(i < cp ? 0.7 : i === cp ? 2.4 : 1.4);
+        g.holo.uniforms.c.value.set(i < cp ? 0x2aff8a : theme.accent);
+        g.holo.uniforms.k.value = i < cp ? 0.25 : i === cp ? 1.3 : 0.6;
+      });
+    },
+    update(t) { time.value = t; for (const { mover, mesh } of movers) { mesh.position.copy(mover.pos); mesh.quaternion.copy(mover.quat); } },
+  };
 }
+const _look = new THREE.Vector3();

@@ -1,0 +1,27 @@
+// Spielt das Spiel im echten Browser durch und macht Bildschirmfotos
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const out = process.argv[2] || '.';
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
+await page.goto('http://localhost:8080');
+await page.waitForTimeout(3000);
+await page.screenshot({ path: `${out}/01-start.png` });
+await page.fill('input[type=text]', 'Fahrer A');
+await page.click('button[type=submit]');
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${out}/02-menue.png` });
+await page.click('#m-race');
+await page.waitForTimeout(2500);
+await page.screenshot({ path: `${out}/03-strecken.png` });
+await page.click('button.primary');
+await page.waitForTimeout(4500);
+await page.keyboard.down('ArrowUp');
+await page.waitForTimeout(4000);
+await page.screenshot({ path: `${out}/04-fahrt.png` });
+await page.keyboard.up('ArrowUp');
+console.log('Fehler:', errors.length ? errors.slice(0, 8) : 'keine');
+await browser.close();

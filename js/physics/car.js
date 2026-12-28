@@ -22,18 +22,18 @@ export class Car {
     this.pos.copy(pos);
     this.quat.setFromAxisAngle(new Vector3(0, 1, 0), yaw);
     this.vel.set(0, 0, 0); this.angvel.set(0, 0, 0);
-    this.drifting = false; this.turbo = 0; this.grounded = true; this.airTime = 0;
+    this.drifting = false; this.drift = 0; this.turbo = 0; this.grounded = true; this.airTime = 0;
     this.steer = 0; this.brakeTime = 0; this.impact = 0; this.surface = 'road'; this.slip = 0;
   }
 
   save() {
     return { pos: this.pos.clone(), quat: this.quat.clone(), vel: this.vel.clone(), angvel: this.angvel.clone(),
-             drifting: this.drifting, turbo: this.turbo };
+             drifting: this.drifting, drift: this.drift, turbo: this.turbo };
   }
   load(s) {
     this.reset(s.pos, 0);
     this.quat.copy(s.quat); this.vel.copy(s.vel); this.angvel.copy(s.angvel);
-    this.drifting = s.drifting; this.turbo = s.turbo;
+    this.drifting = s.drifting; this.drift = s.drift || 0; this.turbo = s.turbo;
   }
 
   forward(out) { return out.set(0, 0, 1).applyQuaternion(this.quat); }
@@ -46,7 +46,10 @@ export class Car {
     this.impact = Math.max(0, this.impact - dt * 60);
     // Tastatur-Lenkung: sehr schnell, aber nicht sprunghaft
     this.brakeTime = input.brake > 0.5 ? this.brakeTime + dt : 0;
-    this.steer += Math.max(-dt * 11, Math.min(dt * 11, input.steer - this.steer));
+    // Gegenlenken und Loslassen greifen schneller als das Einlenken
+    const back = Math.abs(input.steer) < Math.abs(this.steer) || input.steer * this.steer < 0;
+    const rateSteer = (back ? 18 : 11) * dt;
+    this.steer += Math.max(-rateSteer, Math.min(rateSteer, input.steer - this.steer));
 
     this.up(U); this.forward(F);
     const force = acc.set(0, -G, 0);
@@ -170,6 +173,10 @@ export class Car {
       this.drifting = false;
     }
 
+    // Der Grip wechselt weich zwischen Fahren und Driften, ohne Schlag beim Fangen
+    this.drift += Math.max(-dt * 4.5, Math.min(dt * 9, (this.drifting ? 1 : 0) - this.drift));
+    const d = this.drift;
+
     // ---- Längsrichtung ----
     let a = 0;
     if (input.throttle > 0) {
@@ -195,8 +202,8 @@ export class Car {
 
     // ---- Seitenführung ----
     const limit = (CAR.grip + CAR.downforce * planar * planar) * s.grip;
-    const max = limit * (this.drifting ? (Math.abs(this.steer) < 0.2 ? 0.85 : CAR.driftGrip) : 1) * dt;
-    const rate = (this.drifting ? 3.6 : 14) * Math.max(0.25, s.response);
+    const max = limit * (1 - d * (1 - (Math.abs(this.steer) < 0.2 ? 0.85 : CAR.driftGrip))) * dt;
+    const rate = (14 - d * 10.4) * Math.max(0.25, s.response);
     const before = Math.hypot(vf, vl);
     const dvl = -Math.max(-max, Math.min(max, vl * Math.min(1, rate * dt)));
     vl += dvl;

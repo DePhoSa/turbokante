@@ -138,7 +138,8 @@ export function settingsScreen(app) {
   show(el('div', { className: 'screen side panel' },
     el('h1', {}, 'Einstellungen'), el('h2', {}, 'Grafik'), quality,
     el('p', { className: 'dim' }, '„auto“ passt die Schärfe an deinen Rechner an.'),
-    el('h2', {}, 'Lautstärke'), sound,
+    el('h2', {}, 'Effekte'), sound,
+    el('h2', {}, 'Musik'), el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: s.music ?? 0.5, oninput: e => { settings.set({ music: +e.target.value }); app.sound.setMusicVolume(+e.target.value); } }),
     el('div', { className: 'row', style: 'margin-top:18px' }, el('button', { onclick: () => mainMenu(app) }, '← Zurück'))));
 }
 

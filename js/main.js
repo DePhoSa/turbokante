@@ -7,7 +7,7 @@ import { TRACKS } from './tracks/index.js';
 import BOTS from './tracks/testfahrer-daten.js';
 import { View } from './render/view.js';
 import { Sound } from './audio.js';
-import { initInput } from './input.js';
+import { initInput, rumble } from './input.js';
 import { Net } from './net/backend.js';
 import { profiles, settings } from './net/store.js';
 import { encodeGhost, decodeGhost } from './net/ghostcode.js';
@@ -31,7 +31,7 @@ class App {
     const s = settings.get();
     this.view.setQuality(s.quality);
     this.view.camMode = s.camera;
-    this.sound.setVolume(s.sound);
+    this.sound.setVolume(s.sound); this.sound.setMusicVolume(s.music ?? 0.5);
     this.read = initInput(a => this.action(a));
     for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => this.sound.start(), { once: false });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'race') this.pause(); });
@@ -146,7 +146,7 @@ class App {
   }
 
   action(a) {
-    if (a === 'mute') { const v = this.sound.volume ? 0 : settings.get().sound || 0.6; this.sound.setVolume(v); return true; }
+    if (a === 'mute') { this.sound.toggleMute(); return true; }
     if (this.state === 'menu') return false;
     if (a === 'camera') { this.view.camMode = (this.view.camMode + 1) % 3; settings.set({ camera: this.view.camMode }); }
     else if (a === 'restart') this.restart();
@@ -306,8 +306,8 @@ class App {
         race.step(input);
         this.accumulator -= DT;
         if (race.countSteps === 0 && !race.finished) { this.profile.stats.seconds += DT; this.profile.stats.meters += car.speed() * DT; }
-        if (car.impact > 12 && now - (this.lastCrash || 0) > 250) { this.lastCrash = now; this.sound.crash(car.impact); }
-        if (race.events.length) { const jumped = race.events.some(e => e.type === 'respawn' || e.type === 'fell'); this.handleEvents(); if (jumped) this.snap(); }
+        if (car.impact > 12 && now - (this.lastCrash || 0) > 250) { this.lastCrash = now; this.sound.crash(car.impact); rumble(Math.min(1, car.impact / 30), 180); }
+        if (race.events.length) { const jumped = race.events.some(e => e.type === 'respawn' || e.type === 'fell'); this.handleEvents(); if (jumped) { this.snap(); this.sound.play('respawn'); } }
       }
       const k = this.accumulator / DT;
       this.pos.lerpVectors(this.prevPos, car.pos, k);
@@ -318,7 +318,7 @@ class App {
       const clock = race.countSteps ? 0 : race.finished ? (this.finishClock = (this.finishClock || race.time / 1000) + dt) : (this.finishClock = null, Math.max(0, (race.steps - 1) * DT + this.accumulator));
       this.updateGhosts(clock, dt);
       this.updatePeers(dt, now);
-      this.sound.car(car, input.throttle, true);
+      this.sound.car(car, input.throttle, true, input.brake);
       this.hud(now, input);
     } else {
       this.sound.car(car, 0, false);

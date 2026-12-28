@@ -211,23 +211,34 @@ class App {
   }
 
   // Ghosts laufen exakt nach der Rennuhr
-  updateGhosts(t) {
+  updateGhosts(t, dt) {
     for (const g of this.ghosts) {
       const o = this.view.other(g.key, g.name, g.color);
       const f = Math.max(0, t / FRAME), i = Math.min(g.frames.length - 1, Math.floor(f)), j = Math.min(g.frames.length - 1, i + 1), k = f - Math.floor(f);
-      const a = g.frames[i], b = g.frames[j];
+      const a = g.frames[i], b = g.frames[j], before = g.frames[Math.max(0, i - 1)], after = g.frames[Math.min(g.frames.length - 1, j + 1)];
       _a.set(a[0], a[1], a[2]); _b.set(b[0], b[1], b[2]);
-      if (_a.distanceToSquared(_b) > 400) o.root.position.copy(_b); else o.root.position.lerpVectors(_a, _b, k);
+      const step = _a.distanceTo(_b);
+      if (step > 20) o.root.position.copy(_b); // Rücksetzen: springen statt gleiten
+      else for (let n = 0; n < 3; n++) { // weiche Kurve durch die Aufnahmepunkte
+        const p0 = Math.abs(before[n] - a[n]) > 20 ? a[n] : before[n], p3 = Math.abs(after[n] - b[n]) > 20 ? b[n] : after[n];
+        o.root.position.setComponent(n, 0.5 * (2 * a[n] + (b[n] - p0) * k + (2 * p0 - 5 * a[n] + 4 * b[n] - p3) * k * k + (3 * a[n] - p0 - 3 * b[n] + p3) * k * k * k));
+      }
       o.root.quaternion.set(a[3], a[4], a[5], a[6]).slerp(_q.set(b[3], b[4], b[5], b[6]), k);
+      // Vorderräder zeigen in die Kurve, alle Räder rollen passend zum Tempo
+      _q.set(a[3], a[4], a[5], a[6]).invert().multiply(_q2.set(b[3], b[4], b[5], b[6]));
+      const steer = step > 20 ? 0 : Math.max(-0.42, Math.min(0.42, _q.y * 2 / FRAME * 0.4));
+      this.spinWheels(o, step / FRAME, steer, dt);
       // wie ein Geist: nah am eigenen Auto durchsichtiger, aber nie ganz weg
-      const near = Math.min(1, o.root.position.distanceTo(this.pos) / 7);
-      for (const mat of o.materials) mat.opacity = 0.16 + 0.34 * near;
+      const near = Math.min(1, o.root.position.distanceTo(this.pos) / 8);
+      for (const mat of o.materials) mat.opacity = 0.18 + 0.42 * near;
       o.tag.visible = near > 0.6;
-      // Räder drehen sich mit dem zurückgelegten Weg
-      const roll = _a.distanceTo(_b) / FRAME * t / 0.38;
-      for (const w of o.wheels) w.spin.rotation.x = roll;
       o.root.visible = t * 1000 < g.time + 1500;
     }
+  }
+
+  spinWheels(o, speed, steer, dt) {
+    o.roll = (o.roll || 0) + Math.min(speed, 130) * dt / 0.38;
+    for (const w of o.wheels) { w.spin.rotation.x = o.roll; if (w.front) w.pivot.rotation.y = steer; }
   }
 
   updatePeers(dt, now) {
@@ -239,18 +250,24 @@ class App {
       const color = /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#ffc43d';
       const isNew = !this.view.others.has(id);
       const o = this.view.other(id, `● ${String(p.name).slice(0, 16)}`, color);
-      _a.set(p.p[0], p.p[1], p.p[2]);
+      // Zwischen zwei Meldungen mit dem gemeldeten Tempo weiterrechnen, sonst ruckelt und hinkt der andere
+      const v = Array.isArray(p.v) && p.v.length === 3 && p.v.every(x => Number.isFinite(x) && Math.abs(x) < 200) ? p.v : [0, 0, 0];
+      const stamp = p.p.join();
+      if (o.stamp !== stamp) { o.stamp = stamp; o.since = now; }
+      const ahead = Math.min(0.4, (now - o.since) / 1000 + 0.1);
+      _a.set(p.p[0] + v[0] * ahead, p.p[1] + v[1] * ahead, p.p[2] + v[2] * ahead);
       if (isNew || o.root.position.distanceToSquared(_a) > 900) o.root.position.copy(_a);
-      else o.root.position.lerp(_a, 1 - Math.exp(-dt * 10));
+      else { o.root.position.addScaledVector(_b.set(v[0], v[1], v[2]), dt); o.root.position.lerp(_a, 1 - Math.exp(-dt * 9)); }
+      this.spinWheels(o, Math.hypot(...v), 0, dt);
       o.root.quaternion.slerp(_q.set(p.q[0], p.q[1], p.q[2], p.q[3]).normalize(), 1 - Math.exp(-dt * 12));
     }
     for (const id of [...this.view.others.keys()]) if (id.startsWith('live-') && !seen.has(id)) this.view.removeOther(id);
 
     const live = this.net.live;
-    if (live && now - (this.lastSend || 0) > 100) {
+    if (live && now - (this.lastSend || 0) > 66) {
       this.lastSend = now;
       const c = this.race.car, r = v => Math.round(v * 100) / 100;
-      live.send({ track: this.track.def.id, name: this.profile.name, color: this.profile.color, p: c.pos.toArray().map(r), q: c.quat.toArray().map(r) }, this.track.def.id);
+      live.send({ track: this.track.def.id, name: this.profile.name, color: this.profile.color, p: c.pos.toArray().map(r), v: c.vel.toArray().map(r), q: c.quat.toArray().map(r) }, this.track.def.id);
     }
   }
 
@@ -299,7 +316,7 @@ class App {
       this.view.effects.car(car);
       this.view.updateCamera(car, this.pos, this.quat, dt);
       const clock = race.countSteps ? 0 : race.finished ? (this.finishClock = (this.finishClock || race.time / 1000) + dt) : (this.finishClock = null, Math.max(0, (race.steps - 1) * DT + this.accumulator));
-      this.updateGhosts(clock);
+      this.updateGhosts(clock, dt);
       this.updatePeers(dt, now);
       this.sound.car(car, input.throttle, true);
       this.hud(now, input);
@@ -324,7 +341,7 @@ class App {
   }
 }
 
-const _a = new Vector3(), _b = new Vector3(), _q = new Quaternion();
+const _a = new Vector3(), _b = new Vector3(), _q = new Quaternion(), _q2 = new Quaternion();
 const app = new App();
 window.turbokante = app;
 app.run().catch(e => { document.body.append(el('pre', { style: 'position:fixed;top:0;left:0;color:#f88;z-index:9' }, String(e.stack || e))); });

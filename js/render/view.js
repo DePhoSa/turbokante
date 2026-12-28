@@ -3,12 +3,14 @@ import { THEMES } from './themes.js';
 import { buildTrackMesh } from './trackmesh.js';
 import { buildScenery, skyMesh } from './scenery.js';
 import { Effects } from './effects.js';
+import { Post } from './post.js';
+import { buildDecor } from './decor.js';
 import { makeCar, nameTag } from './carmodel.js';
 
 const QUALITY = {
-  niedrig: { scale: 0.7, shadows: false },
-  mittel: { scale: 1.0, shadows: true, map: 1024 },
-  hoch: { scale: 1.5, shadows: true, map: 2048 },
+  niedrig: { scale: 0.7, shadows: false, post: false },
+  mittel: { scale: 1.0, shadows: true, map: 1024, post: true, samples: 2 },
+  hoch: { scale: 1.5, shadows: true, map: 2048, post: true, samples: 4 },
 };
 
 export class View {
@@ -17,6 +19,8 @@ export class View {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    this.post = new Post(this.renderer);
+    this.speedBlur = 0; this.clock = 0;
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.2, 3000);
     this.camMode = 0;
     this.camPos = new THREE.Vector3(); this.camDir = new THREE.Vector3(0, 0, 1);
@@ -45,6 +49,7 @@ export class View {
     const q = QUALITY[this.level];
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, q.scale) * (this.dynamic || 1));
     this.renderer.setSize(innerWidth, innerHeight, false);
+    if (q.post) { const size = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.post.setSize(size.x, size.y, q.samples); }
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
   }
@@ -65,7 +70,7 @@ export class View {
   load(track) {
     if (this.scene) this.scene.traverse(o => {
       o.geometry?.dispose();
-      for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); }
+      for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.normalMap?.dispose(); m.dispose(); }
     });
     const theme = this.theme = THEMES[track.def.theme] || THEMES.morning;
     const scene = this.scene = new THREE.Scene();
@@ -86,7 +91,10 @@ export class View {
     sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.05;
     scene.add(sun, sun.target);
     this.trackMesh = buildTrackMesh(track, theme);
-    scene.add(this.trackMesh.group, buildScenery(track, theme));
+    this.decor = buildDecor(track, theme);
+    scene.add(this.trackMesh.group, buildScenery(track, theme), this.decor.group);
+    this.post.final.uniforms.strength.value = theme.glow ? 1.1 : 0.55;
+    this.post.bright.uniforms.threshold.value = theme.glow ? 0.55 : 1.05;
     this.effects = new Effects(scene, theme);
     this.player = null; this.others = new Map();
     this.applyLevel(this.level);
@@ -151,6 +159,7 @@ export class View {
       cam.up.set(0, 1, 0);
       cam.lookAt(_v.copy(pos).addScaledVector(this.camDir, 5).setY(pos.y + 1.1 + this.camDir.y * 5));
     }
+    this.speedBlur = Math.max(0, Math.min(1, (speed - 45) / 50)) + (car.turbo > 0 ? 0.5 : 0);
     const fov = 68 + Math.min(34, speed * 0.3) + (car.turbo > 0 ? 8 : 0);
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 4);
     cam.updateProjectionMatrix();
@@ -158,6 +167,7 @@ export class View {
 
   // Ruhiger Kameraflug für das Menü
   orbit(center, t, radius = 26) {
+    this.speedBlur = 0;
     this.camera.up.set(0, 1, 0);
     this.camera.position.set(center.x + Math.cos(t * 0.12) * radius, center.y + 3.6, center.z + Math.sin(t * 0.12) * radius);
     this.camera.lookAt(center.x, center.y + 1, center.z);
@@ -171,7 +181,10 @@ export class View {
     const d = this.theme.sunDir;
     this.sun.position.set(focus.x + d[0] * 90, focus.y + d[1] * 90, focus.z + d[2] * 90);
     this.sun.target.position.copy(focus);
-    this.renderer.render(this.scene, this.camera);
+    this.clock += dt;
+    this.decor.update(this.clock);
+    if (QUALITY[this.level].post) this.post.render(this.scene, this.camera, this.speedBlur);
+    else this.renderer.render(this.scene, this.camera);
   }
 }
 const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3();

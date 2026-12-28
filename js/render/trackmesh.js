@@ -51,6 +51,7 @@ function surfaceTexture(kind) {
     g.fillStyle = kind === 'road' ? '#c4c4c4' : '#fff'; g.fillRect(0, 0, w, h);
     if (kind === 'road') {
       noise(g, w, h, 2600, 0.16);
+      for (const x of [62, 100, 140, 178]) { const gr = g.createLinearGradient(x, 0, x + 22, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.5, 'rgba(0,0,0,.16)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(x, 0, 22, h); }
       g.fillStyle = '#fff'; g.fillRect(8, 0, 7, h); g.fillRect(w - 15, 0, 7, h);
       g.fillStyle = '#fff'; g.fillRect(w / 2 - 2, 20, 4, h / 2 - 20);
     } else if (kind === 'dirt') {
@@ -69,9 +70,26 @@ function surfaceTexture(kind) {
   });
 }
 
+// Körnung der Fahrbahn als Oberflächenrelief
+function grainNormals() {
+  const N = 256, data = new Uint8Array(N * N * 4);
+  let seed = 5;
+  const h = Float32Array.from({ length: N * N }, () => (seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const at = (i, j) => h[((j + N) % N) * N + ((i + N) % N)];
+    data.set([128 + (at(x - 1, y) - at(x + 1, y)) * 90, 128 + (at(x, y - 1) - at(x, y + 1)) * 90, 255, 255], (y * N + x) * 4);
+  }
+  const t = new THREE.DataTexture(data, N, N);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.repeat.set(3, 3);
+  t.needsUpdate = true;
+  return t;
+}
+
 export function buildTrackMesh(track, theme) {
   const group = new THREE.Group();
-  const roads = {}, walls = new Quads(), body = new Quads(), pads = { boost: new Quads(), turbo: new Quads() };
+  const roads = {}, walls = new Quads(), curbs = new Quads(), body = new Quads(), pads = { boost: new Quads(), turbo: new Quads() };
   const C = h => new THREE.Color(h);
   const roadColor = { road: C(theme.road).multiplyScalar(1.7), dirt: C(theme.dirt || 0x8f6a48), ice: C(theme.ice || 0xa8dcf0), snow: C(theme.snow || 0xd5e0ec), grass: C(theme.ground), sand: C(theme.ground), boost: C(0x3df0ff), turbo: C(0xffb400) };
   const wallA = C(theme.wallA), wallB = C(theme.wallB), under = C(theme.road).multiplyScalar(0.55), side = C(theme.wallA).multiplyScalar(0.55);
@@ -89,6 +107,15 @@ export function buildTrackMesh(track, theme) {
       else {
         const kind = a.surface;
         (roads[kind] ||= new Quads()).add(a.left, a.right, b.right, b.left, roadColor[kind], [[0, v0], [1, v0], [1, v1], [0, v1]], [a.n, a.n, b.n, b.n]);
+      }
+      // Randsteine an beiden Seiten
+      if (a.surface === 'road' || a.surface === 'boost' || a.surface === 'turbo') {
+        const c = Math.floor(a.dist / 3) % 2 ? wallA : wallB;
+        for (const [p, q, sign] of [[a.left, b.left, 1], [a.right, b.right, -1]]) {
+          const p0 = p.clone().addScaledVector(a.n, 0.025), q0 = q.clone().addScaledVector(b.n, 0.025);
+          const p1 = p0.clone().addScaledVector(a.r, sign * 0.85), q1 = q0.clone().addScaledVector(b.r, sign * 0.85);
+          sign > 0 ? curbs.add(p0, p1, q1, q0, c, null, [a.n, a.n, b.n, b.n]) : curbs.add(p1, p0, q0, q1, c, null, [a.n, a.n, b.n, b.n]);
+        }
       }
       // Unterbau
       const la = a.left.clone().addScaledVector(a.n, -0.9), lb = b.left.clone().addScaledVector(b.n, -0.9);
@@ -120,8 +147,12 @@ export function buildTrackMesh(track, theme) {
   }
 
   const lam = opts => new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.78, ...opts });
+  const grain = grainNormals();
+  if (curbs.pos.length) { const mesh = curbs.mesh(lam({ roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -1 })); mesh.receiveShadow = true; group.add(mesh); }
   for (const [kind, q] of Object.entries(roads)) {
-    const mesh = q.mesh(lam({ map: surfaceTexture(kind) })); mesh.receiveShadow = true; group.add(mesh);
+    const asphalt = kind === 'road' || kind === 'dirt';
+    const mesh = q.mesh(lam({ map: surfaceTexture(kind), ...(asphalt ? { normalMap: grain, normalScale: new THREE.Vector2(0.5, 0.5), roughness: kind === 'road' ? 0.62 : 0.95 } : {}), ...(kind === 'ice' ? { roughness: 0.12, metalness: 0.35 } : {}) }));
+    mesh.receiveShadow = true; group.add(mesh);
   }
   const padTex = surfaceTexture('pad');
   for (const q of Object.values(pads)) if (q.pos.length) group.add(q.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, map: padTex, side: THREE.DoubleSide })));

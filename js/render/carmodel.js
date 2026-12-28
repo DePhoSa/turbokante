@@ -52,6 +52,17 @@ export function makeCar(color = '#ff5a36', { ghost = false, stripe = 1 } = {}) {
     add(new THREE.BoxGeometry(0.5, 0.08, 0.1), dark, x * 0.62, -0.14, z);
     wheels.push({ pivot, spin, front });
   }
+  // Geister: erst unsichtbar die Tiefe zeichnen, damit keine inneren Teile durchscheinen
+  if (ghost) {
+    const depth = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
+    const meshes = [];
+    root.traverse(o => o.isMesh && meshes.push(o));
+    for (const mesh of meshes) {
+      const pre = new THREE.Mesh(mesh.geometry, depth);
+      pre.position.copy(mesh.position); pre.rotation.copy(mesh.rotation); pre.scale.copy(mesh.scale); pre.renderOrder = 1; mesh.renderOrder = 2;
+      mesh.parent.add(pre);
+    }
+  }
   return { root, chassis, wheels, materials };
 }
 
@@ -65,6 +76,6 @@ export function nameTag(name, color) {
   g.fillStyle = '#fff'; g.fillText(name, 134, 32, 220);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
-  s.scale.set(5, 1.25, 1); s.position.y = 2.1;
+  s.scale.set(5, 1.25, 1); s.position.y = 2.1; s.renderOrder = 3;
   return s;
 }

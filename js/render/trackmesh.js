@@ -247,7 +247,7 @@ export function buildTrackMesh(track, theme) {
   const arch = (gt, finish) => {
     const g = new THREE.Group(), w = gt.sample.w / 2 + 0.6;
     const glow = bright(finish ? 0xffffff : theme.accent, finish ? 1.3 : 1.8);
-    const holo = holoMaterial(finish ? theme.edgeL : theme.accent, time, finish ? 0.8 : 1.1);
+    const holo = holoMaterial(finish ? theme.edgeL : theme.accent, time, finish ? 0.3 : 1.1);
     for (const x of [-w, w]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.45, 7, 6), dark); post.position.set(x, 3.2, 0); post.castShadow = true; g.add(post);
       const light = new THREE.Mesh(new THREE.BoxGeometry(0.1, 6.4, 0.1), glow); light.position.set(x - Math.sign(x) * 0.36, 3.3, 0); g.add(light);

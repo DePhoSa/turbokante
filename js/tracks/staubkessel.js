@@ -1,5 +1,5 @@
 export default {
-  id: 'staubkessel-2', name: 'Staubkessel', subtitle: 'Sand, Steilkurven und der große Canyonsprung',
+  id: 'staubkessel-3', name: 'Staubkessel', subtitle: 'Sand, Steilkurven und der große Canyonsprung',
   difficulty: 3, laps: 3, ground: 'sand', theme: 'desert',
   defaults: { w: 16 },
   points: [
@@ -15,13 +15,17 @@ export default {
     [110, 8.4, -28, { gap: true }],
     [110, 9, -46, { gap: true }],
     [110, 4.4, -68, { w: 18 }],
-    [111, 1.6, -140, { w: 16 }],
+    [111, 1.6, -140, { w: 16, wall: 'right' }],
     [104, 1.2, -215, { s: 'dirt', w: 19, b: -10 }],
     [72, 1.4, -255, { b: -20 }],
     [22, 2.4, -255, { b: -20 }],
     [-12, 1.2, -220, { b: -8 }],
-    [-18, 0.5, -125, { s: 'road', w: 16 }],
+    [-18, 0.5, -125, { s: 'road', w: 16, wall: 'both' }],
   ],
-  checkpoints: [3, 6, 12, 15],
-  hint: 'Auf Sand kurz bremsen und einlenken: der Wagen driftet und bleibt schnell.',
+  extras: [{ defaults: { wall: 'none', w: 8, s: 'road' }, points: [
+    [111, 1.62, -140], [98, 1.4, -188], [48, 1.4, -208], [0, 1.0, -183, { pad: 'boost' }], [-18, 0.52, -125],
+  ] }],
+  checkpoints: [3, 6, 12, 17],
+  shortcuts: [{ name: 'Sehnenschnitt', from: 12, to: 17, via: [[98, 1.4, -188], [48, 1.4, -208], [0, 1.0, -183]] }],
+  hint: 'Unten kürzt ein schmaler Schnitt ohne Bande die große Kurve ab. Kurz bremsen, einlenken, am Ende gibt es Boost.',
 };

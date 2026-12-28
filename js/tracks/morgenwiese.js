@@ -1,5 +1,5 @@
 export default {
-  id: 'morgenwiese-2', name: 'Morgenwiese', subtitle: 'Die klassische Rundstrecke zum Warmfahren',
+  id: 'morgenwiese-3', name: 'Morgenwiese', subtitle: 'Die klassische Rundstrecke zum Warmfahren',
   difficulty: 1, laps: 3, ground: 'grass', theme: 'morning',
   defaults: { w: 16 },
   points: [
@@ -29,6 +29,9 @@ export default {
     [2, 2, -94],
   ],
   checkpoints: [6, 10, 14, 21],
-  shortcuts: [{ name: 'Wiesenschnitt', from: 15, to: 19, via: [[204, 0.3, -130], [200, 0.3, -185]] }],
-  hint: 'Vor der Haarnadel lockt die Wiese: kürzer, aber das Gras bremst.',
+  extras: [{ defaults: { wall: 'none', w: 8 }, points: [
+    [203, 0.32, -80], [204, 0.32, -115, { pad: 'boost' }], [204, 0.32, -160], [200, 0.32, -196], [190, 0.32, -218],
+  ] }],
+  shortcuts: [{ name: 'Wiesenschnitt', from: 15, to: 19, via: [[204, 0.3, -115], [204, 0.3, -160], [200, 0.3, -196]] }],
+  hint: 'Vor der Haarnadel führt ein schmaler Schnitt mit Boost durch die Wiese. Wer ihn trifft, gewinnt Zeit.',
 };

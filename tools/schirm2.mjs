@@ -9,7 +9,7 @@ page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 await page.goto('http://localhost:8080');
 await page.evaluate(() => localStorage.setItem('tk.profiles', JSON.stringify([{ id: 'ptest001', name: 'Fahrer A', color: '#27c4e8', stripe: 2, stats: { runs: 0, finishes: 0, meters: 0, seconds: 0 } }])));
 await page.reload(); await page.waitForTimeout(2000);
-const shots = [['morgenwiese-2', 7.5], ['brueckenschlag-2', 13.2], ['staubkessel-2', 15.6], ['frostgrat-2', 6], ['nachtwerk-2', 2.9]];
+const shots = [['morgenwiese-3', 7.5], ['brueckenschlag-2', 13.2], ['staubkessel-3', 15.6], ['frostgrat-2', 6], ['nachtwerk-2', 2.9]];
 for (const [id, t] of shots) {
   await page.evaluate(async ([id, t]) => {
     const app = window.turbokante;

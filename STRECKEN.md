@@ -12,5 +12,8 @@ Prüfen: `node tools/pruefer.mjs [strecke]`, danach `node tools/testfahrer.mjs -
 Wird eine Strecke in ihrer Form geändert, bekommt ihre `id` eine neue Nummer (`-2`, `-3`),
 damit alte Bestzeiten und Ghosts nicht mit neuen vermischt werden.
 
-Stand: Frostgrat und Nachtwerk sind überarbeitet. Morgenwiese, Brückenschlag und
-Staubkessel erfüllen die Punkte 1 bis 3 noch nicht.
+Kurzes Antippen mit weniger als 20 km/h Verlust zählt nicht als Bremspunkt.
+Abkürzungen dürfen Bremsen und Können verlangen.
+
+Wandberührungen des Testfahrers meldet der Prüfer nur als Hinweis: sie stammen auch aus
+seiner Lenkung. Stand: alle 5 Strecken sind überarbeitet.

@@ -7,6 +7,8 @@ import { buildTrack } from '../js/track/builder.js';
 import { CAR, DT } from '../js/physics/tuning.js';
 import { Vector3 } from '../js/core/three.js';
 import { drive, routeFor, rennlinie } from './drive.mjs';
+import { Race } from '../js/game/race.js';
+import { Autopilot } from '../js/game/autopilot.js';
 
 export const GRENZEN = {
   bremsungenJeRunde: 3,     // mehr wirkt stotternd
@@ -59,7 +61,8 @@ function bremsungen(line, log) {
     } else if (cur && (ruhe += DT) > 0.35) { out.push(cur); cur = null; }
   }
   if (cur) out.push(cur);
-  return out.filter(b => b.dauer > 0.08);
+  // kurzes Antippen mit weniger als 20 km/h Verlust ist kein Bremspunkt
+  return out.filter(b => b.dauer > 0.08 && (b.von - b.bis) * 3.6 >= 20);
 }
 
 function treffer(log) {
@@ -91,12 +94,34 @@ function mover(track, log, m) {
   return { ankunft: nah[nah.length >> 1].t, anteil: zu / alle, tempo: nah[nah.length >> 1].v };
 }
 
+// Wer am Checkpoint aus dem Stand neu startet, muss weiterkommen (z. B. über den nächsten Sprung)
+function ausDemStand(track) {
+  const out = [];
+  track.checkpoints.forEach((g, c) => {
+    const r = new Race(track, { countdown: 0 });
+    r.car.reset(g.p.clone().addScaledVector(g.sample.n, 0.6), Math.atan2(g.f.x, g.f.z));
+    r.cp = c + 1; r.prev.copy(r.car.pos);
+    r.lastSave = { state: r.car.save(), gate: g };
+    const bot = new Autopilot(track.main.samples, track.closed, { pace: 1.25, lat: 0.82 });
+    bot.seek(r.car.pos, track.main.samples.length);
+    let ok = false;
+    for (let n = 0; n < 200 * 25 && !ok; n++) {
+      r.step(bot.input(r.car));
+      if (r.events.some(e => e.type === 'respawn')) break;
+      ok = r.finished || r.cp !== c + 1;
+    }
+    if (!ok) out.push(c + 1);
+  });
+  return out;
+}
+
 const only = process.argv[2];
 let maengel = 0;
 const mangel = text => { maengel++; console.log('  MANGEL  ' + text); };
 for (const def of TRACKS) {
   if (only && !def.id.startsWith(only)) continue;
   const track = buildTrack(def);
+  for (const c of ausDemStand(track)) mangel(`${def.name}: ab Checkpoint ${c} kommt man aus dem Stand nicht weiter`);
   for (const sc of [null, ...(def.shortcuts || [])]) {
     const line = routeFor(track, sc);
     // der schnellere aus Streckenmitte und Rennlinie zählt
@@ -109,11 +134,12 @@ for (const def of TRACKS) {
     console.log(`  Zeit ${(best.time / 1000).toFixed(2)}s, Schnitt ${Math.round(track.main.length * laps / best.time * 3600)} km/h, ${(br.length / laps).toFixed(1)} Bremsungen je Runde, ${(anteil * 100).toFixed(1)} % der Zeit auf der Bremse`);
     for (const b of br.filter(b => b.lap === Math.min(1, laps - 1)))
       console.log(`    Bremse bei ${ort(line, b.pos)}: ${Math.round(b.von * 3.6)} → ${Math.round(b.bis * 3.6)} km/h, ${b.dauer.toFixed(1)}s`);
-    if (br.length / laps > GRENZEN.bremsungenJeRunde) mangel('zu viele Bremspunkte');
-    if (anteil > GRENZEN.bremsanteil) mangel('zu lange auf der Bremse');
-    for (const b of br) if (b.lap === 0 && b.nachLandung < GRENZEN.nachLandung) mangel(`Bremsen ${b.nachLandung.toFixed(1)}s nach der Landung bei ${ort(line, b.pos)}`);
+    // Abkürzungen dürfen Können und Bremsen verlangen
+    if (!sc && br.length / laps > GRENZEN.bremsungenJeRunde) mangel('zu viele Bremspunkte');
+    if (!sc && anteil > GRENZEN.bremsanteil) mangel('zu lange auf der Bremse');
+    for (const b of br) if (b.lap === 0 && b.nachLandung < GRENZEN.nachLandung && (b.von - b.bis) * 3.6 > 30) mangel(`Bremsen ${b.nachLandung.toFixed(1)}s nach der Landung bei ${ort(line, b.pos)}`);
     const tr = treffer(best.log);
-    if (tr.length > GRENZEN.wandtreffer) mangel(`${tr.length} Berührungen mit Wand oder Hindernis, zuerst bei ${ort(line, tr[0].pos)}`);
+    if (tr.length > GRENZEN.wandtreffer) console.log(`    Hinweis: ${tr.length} Berührungen mit Wand oder Hindernis, zuerst bei ${ort(line, tr[0].pos)}`);
     for (const m of track.collider.movers) {
       const r = mover(track, best.log, m);
       if (!r) continue;

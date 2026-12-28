@@ -14,7 +14,7 @@ export const ownBest = (trackId, profile) => load('times.' + trackId, {})[profil
 export function mainMenu(app) {
   const p = profiles.active();
   if (!p) return profileForm(app, null, true);
-  show(el('div', { className: 'screen side' },
+  show(el('div', { className: 'screen side panel' },
     el('div', { className: 'logo' }, 'Turbo', el('span', {}, 'kante')),
     el('div', { className: 'menu' },
       el('button', { className: 'primary', id: 'm-race', onclick: () => trackSelect(app) }, 'Rennen fahren'),

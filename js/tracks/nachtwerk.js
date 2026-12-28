@@ -1,5 +1,5 @@
 export default {
-  id: 'nachtwerk', name: 'Nachtwerk', subtitle: 'Von A nach B durch den Hafen, alles bewegt sich',
+  id: 'nachtwerk-2', name: 'Nachtwerk', subtitle: 'Von A nach B durch den Hafen, alles bewegt sich',
   difficulty: 5, ground: 'water', theme: 'night',
   defaults: { w: 16 },
   points: [
@@ -8,10 +8,10 @@ export default {
     [0, 6, 150, { pad: 'boost' }],
     [0, 6, 240],
     [0, 6, 320],
-    [32, 6.5, 386, { b: -10 }],
+    [32, 6.5, 386, { b: -10, w: 21 }],
     [102, 8, 408, { b: -12 }],
     [170, 9.5, 386, { b: -10 }],
-    [196, 10, 318, { pad: 'turbo' }],
+    [196, 10, 318, { w: 16, pad: 'boost' }],
     [196, 10, 244],
     [196, 12.6, 200, { gap: true }],
     [196, 12.6, 180, { gap: true }],
@@ -25,12 +25,14 @@ export default {
     [500, 8, -50],
   ],
   finish: 18,
-  checkpoints: [4, 8, 12, 15],
+  checkpoints: [4, 7, 13, 15],
+  // Faustregel: Die Fahrbahnmitte bleibt immer frei. Wer sauber fährt, wird nie bestraft,
+  // wer die Linie verliert, trifft ein Hindernis.
   movers: [
-    { type: 'slide', pos: [0, 7, 208], size: [4.5, 2, 3], axis: [1, 0, 0], amp: 5.5, period: 3.4 },
-    { type: 'slide', pos: [0, 7, 276], size: [4.5, 2, 3], axis: [1, 0, 0], amp: 5.5, period: 3.4, phase: 0.5 },
-    { type: 'rotor', pos: [196, 8.9, 66], size: [9, 0.9, 1], period: 4.5 },
+    { type: 'slide', pos: [6.2, 7, 208], size: [3, 2, 3], axis: [1, 0, 0], amp: 1.8, period: 3.4 },
+    { type: 'slide', pos: [-6.2, 7, 276], size: [3, 2, 3], axis: [1, 0, 0], amp: 1.8, period: 3.4, phase: 0.5 },
+    { type: 'rotor', pos: [202.6, 8.9, 66], size: [8, 0.9, 1], period: 4.5 },
     { type: 'slide', pos: [291.5, 7.2, -55], size: [1.2, 2.4, 6], axis: [0, 1, 0], amp: 2.6, period: 3 },
   ],
-  hint: 'Die Hindernisse bewegen sich nach der Rennuhr: bei jedem Versuch gleich. Lerne den Rhythmus.',
+  hint: 'Bleib in der Mitte, dann gehst du an allen Hindernissen vorbei. Die Ränder sind gefährlich.',
 };

@@ -53,7 +53,7 @@ await a.evaluate(async () => {
   const app = window.turbokante;
   const { trackById } = await import('./js/tracks/index.js');
   const { Autopilot } = await import('./js/game/autopilot.js');
-  await app.startRace(trackById('nachtwerk'));
+  await app.startRace(trackById('nachtwerk-2'));
   app.state = 'pause';
   const bot = new Autopilot(app.track.main.samples, false, { pace: 1.25, lat: 0.82 });
   while (!app.race.finished) { app.race.step(bot.input(app.race.car)); app.handleEvents(); }
@@ -62,7 +62,7 @@ await a.waitForTimeout(2000);
 const b = await driver('Fahrer B');
 for (const p of [a, b]) await p.evaluate(async () => {
   const app = window.turbokante, { trackById } = await import('./js/tracks/index.js');
-  await app.startRace(trackById('nachtwerk'));
+  await app.startRace(trackById('nachtwerk-2'));
 });
 await a.keyboard.down('ArrowUp');
 await b.waitForTimeout(6000);

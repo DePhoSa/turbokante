@@ -17,6 +17,12 @@ export class Autopilot {
       const grip = SURFACES[s.surface || 'road'].grip;
       const lat = grip < 0.3 ? 3.4 : CAR.grip * grip * (opt.lat ?? 0.78);
       let v = k > 1e-4 ? Math.sqrt(lat / k) : 120;
+      // opt.voll (Streckenprüfer): Abtrieb und Kurvenneigung mitrechnen wie ein geübter Fahrer
+      if (opt.voll && grip >= 0.3) {
+        const share = opt.lat ?? 0.78, rest = k - share * grip * CAR.downforce;
+        const neigung = CAR.gravity * Math.sin(Math.abs(s.bank || 0));
+        v = rest > 1e-4 ? Math.sqrt((share * grip * CAR.grip + neigung) / rest) : 120;
+      }
       if (s.speed) v = Math.min(v, s.speed);
       return Math.min(120, v);
     });

@@ -9,14 +9,14 @@ page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 await page.goto('http://localhost:8080');
 await page.evaluate(() => localStorage.setItem('tk.profiles', JSON.stringify([{ id: 'ptest001', name: 'Fahrer A', color: '#27c4e8', stripe: 2, stats: { runs: 0, finishes: 0, meters: 0, seconds: 0 } }])));
 await page.reload(); await page.waitForTimeout(2000);
-const shots = [['morgenwiese', 7.5], ['brueckenschlag', 13.2], ['staubkessel', 15.6], ['frostgrat', 6], ['nachtwerk', 2.9]];
+const shots = [['morgenwiese', 7.5], ['brueckenschlag', 13.2], ['staubkessel', 15.6], ['frostgrat-2', 6], ['nachtwerk-2', 2.9]];
 for (const [id, t] of shots) {
   await page.evaluate(async ([id, t]) => {
     const app = window.turbokante;
     const { trackById } = await import('./js/tracks/index.js');
     const { Autopilot } = await import('./js/game/autopilot.js');
     await app.startRace(trackById(id));
-    const bot = new Autopilot(app.track.main.samples, app.track.closed, { pace: id === 'nachtwerk' ? 1.15 : 1.1 });
+    const bot = new Autopilot(app.track.main.samples, app.track.closed, { pace: id === 'nachtwerk-2' ? 1.15 : 1.1 });
     for (let i = 0; i < (t + 3) * 200; i++) app.race.step(bot.input(app.race.car));
     app.race.events.length = 0; document.getElementById('center').textContent = '';
     app.snap(); app.view.updateCamera(app.race.car, app.pos, app.quat, 0.1, true);
@@ -32,7 +32,7 @@ await page.evaluate(async () => {
   const { trackById } = await import('./js/tracks/index.js');
   const { Autopilot } = await import('./js/game/autopilot.js');
   app.state = 'pause';
-  await app.startRace(trackById('nachtwerk'));
+  await app.startRace(trackById('nachtwerk-2'));
   app.state = 'pause';
   const bot = new Autopilot(app.track.main.samples, false, { pace: 1.15 });
   while (!app.race.finished) { app.race.step(bot.input(app.race.car)); app.handleEvents(); }
